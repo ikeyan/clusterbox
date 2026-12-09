@@ -54,19 +54,29 @@ v1 では IMAP を勧めたが、Gmail API に改める。
 ```yaml
 id: rakuten-order-confirmation
 gmailQuery: 'from:order@rakuten.co.jp subject:"注文内容ご確認"'
-match:                       # すべて満たしたものだけが対象
+match: # すべて満たしたものだけが対象
   from: [order@rakuten.co.jp]
-  subject: '^【楽天市場】注文内容ご確認（自動配信メール）$'
-extractor: rakuten-order-confirmation@1     # 公開リポジトリにある取り出し器の名前と版
-output:                      # 外へ出す項目の許可リストと、値の形
-  orderNumber:    { type: string, pattern: '^\d{6}-\d{8}-\d{8,10}$' }
-  orderedAt:      { type: datetime }
-  shopName:       { type: string, maxLength: 80 }
+  subject: "^【楽天市場】注文内容ご確認（自動配信メール）$"
+extractor: rakuten-order-confirmation@1 # 公開リポジトリにある取り出し器の名前と版
+output: # 外へ出す項目の許可リストと、値の形
+  orderNumber: { type: string, pattern: '^\d{6}-\d{8}-\d{8,10}$' }
+  orderedAt: { type: datetime }
+  shopName: { type: string, maxLength: 80 }
   expectedPoints: { type: integer, min: 0, max: 100000 }
-  couponTotal:    { type: integer, min: 0 }
-  pointsUsed:     { type: integer, min: 0 }
-  items:          { type: array, maxItems: 50, of: { name: { type: string, maxLength: 200 }, price: { type: integer }, units: { type: integer } } }
-recipient: age1…             # 消費側の公開鍵。届ける中身はこの鍵で暗号化する
+  couponTotal: { type: integer, min: 0 }
+  pointsUsed: { type: integer, min: 0 }
+  items:
+    {
+      type: array,
+      maxItems: 50,
+      of:
+        {
+          name: { type: string, maxLength: 200 },
+          price: { type: integer },
+          units: { type: integer },
+        },
+    }
+recipient: age1… # 消費側の公開鍵。届ける中身はこの鍵で暗号化する
 ```
 
 - 取り出し器はコードで、公開リポジトリの `extractors/` に置く。個人情報を含まない形で書けるので公開してよい。版を上げたら承認し直しになる。
@@ -178,14 +188,14 @@ TypeScript + Bun（userscripts・music-analyzer と揃える）。公開リポ�
 
 ## 7. 決定事項
 
-| 項目 | 決定 | 日付 |
-|---|---|---|
-| 名前 | clusterbox（集合ポスト） | 2026-12-09 |
-| 公開 | `github.com/ikeyan/clusterbox`（公開リポジトリ）。個人の設定・承認記録は非公開の raspberrypi-configs | 2026-12-08 |
-| ライセンス | MIT | 2026-12-09 |
-| 取得 | Gmail API（`gmail.readonly`）。個人用の審査免除で「本番」状態にし、Google Cloud プロジェクトは authentik と分ける | 2026-12-08 |
-| 安全側 | 取りこぼし（消費側が止まるだけ）＜ 漏洩。迷ったら届けない | 2026-12-08 |
-| 消費側の問い合わせ | 「指定時刻以降」だけ（`since` → `records` ＋ `asOf`） | 2026-12-08 |
-| 動かす場所 | raspi-strong の compose サービス | 2026-12-08 |
-| 消費側への経路 | Tailscale（tailnet のアドレスにだけ開き、アクセス制御で絞る） | 2026-12-09 |
-| 設定の書式 | YAML | 2026-12-08（v2 で提案、異論なし） |
+| 項目               | 決定                                                                                                              | 日付                              |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 名前               | clusterbox（集合ポスト）                                                                                          | 2026-12-09                        |
+| 公開               | `github.com/ikeyan/clusterbox`（公開リポジトリ）。個人の設定・承認記録は非公開の raspberrypi-configs              | 2026-12-08                        |
+| ライセンス         | MIT                                                                                                               | 2026-12-09                        |
+| 取得               | Gmail API（`gmail.readonly`）。個人用の審査免除で「本番」状態にし、Google Cloud プロジェクトは authentik と分ける | 2026-12-08                        |
+| 安全側             | 取りこぼし（消費側が止まるだけ）＜ 漏洩。迷ったら届けない                                                         | 2026-12-08                        |
+| 消費側の問い合わせ | 「指定時刻以降」だけ（`since` → `records` ＋ `asOf`）                                                             | 2026-12-08                        |
+| 動かす場所         | raspi-strong の compose サービス                                                                                  | 2026-12-08                        |
+| 消費側への経路     | Tailscale（tailnet のアドレスにだけ開き、アクセス制御で絞る）                                                     | 2026-12-09                        |
+| 設定の書式         | YAML                                                                                                              | 2026-12-08（v2 で提案、異論なし） |
