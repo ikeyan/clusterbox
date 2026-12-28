@@ -214,7 +214,10 @@ describe("形の検査", () => {
 
 describe("pipeline", () => {
   const purpose = parsePurpose(EXAMPLE);
-  const baseline = buildBaseline(GENERATIONS.map((n) => mail({ text: text(n) })), KEY);
+  const baseline = buildBaseline(
+    GENERATIONS.map((n) => mail({ text: text(n) })),
+    KEY,
+  );
 
   test("当たって形も合えば、許可した項目だけ届ける", () => {
     const v = evaluate(purpose, baseline, KEY, mail({ text: text("2026-11-coupon.txt") }));
