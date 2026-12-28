@@ -5,7 +5,7 @@ import { findExtractor } from "../extractors/index.ts";
 import type { Purpose } from "./config.ts";
 import { fromAddress, type ParsedMail } from "./mime.ts";
 import { projectOutput } from "./output.ts";
-import { checkShape, type Baseline } from "./shape.ts";
+import { checkShape, type Baseline, type ShapeKey } from "./shape.ts";
 
 export type Verdict =
   | { kind: "nomatch" }
@@ -19,10 +19,15 @@ export function matches(purpose: Purpose, mail: ParsedMail): boolean {
   );
 }
 
-export function evaluate(purpose: Purpose, baseline: Baseline, mail: ParsedMail): Verdict {
+export function evaluate(
+  purpose: Purpose,
+  baseline: Baseline,
+  shapeKey: ShapeKey,
+  mail: ParsedMail,
+): Verdict {
   if (!matches(purpose, mail)) return { kind: "nomatch" };
 
-  const shapeProblems = checkShape(baseline, mail);
+  const shapeProblems = checkShape(baseline, shapeKey, mail);
   if (shapeProblems.length > 0) return { kind: "quarantine", reasons: shapeProblems };
 
   const extractor = findExtractor(purpose.extractor.name, purpose.extractor.version);

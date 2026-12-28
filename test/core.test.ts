@@ -21,6 +21,8 @@ const texts = Object.fromEntries(
   await Promise.all(GENERATIONS.map(async (n) => [n, await fixture(`rakuten-order/${n}`)])),
 );
 const text = (n: string): string => texts[n] ?? "";
+/** 形の鍵（テスト用の固定値） */
+const KEY = new Uint8Array(32).fill(7);
 
 /** 同じ書式で値（受注番号・商品名・金額）だけ違うメールを作る */
 const variant = (t: string, i: number) =>
@@ -86,6 +88,13 @@ describe("config", () => {
       expect(msg).toContain('知らないキー "endpoint"');
     }
   });
+
+  test("gmailQuery の期間指定は older: と newer: も止める", () => {
+    for (const q of ["older:2026/01/01", "newer:2026/01/01", "newer_than:7d"]) {
+      const yaml = EXAMPLE.replace("gmailQuery: 'from:", `gmailQuery: '${q} from:`);
+      expect(() => parsePurpose(yaml)).toThrow("gmailQuery: 期間の指定は");
+    }
+  });
 });
 
 describe("output", () => {
@@ -125,6 +134,12 @@ describe("output", () => {
       "items: 50 件を超える",
     ]);
   });
+
+  test("pattern が ^a|b$ のような選択でも、値の全体で照らす", () => {
+    const alt = { code: { type: "string", pattern: "^\\d{3}|x$" } } as const;
+    expect(projectOutput(alt, { code: "123 本文の続き" }).ok).toBe(false);
+    expect(projectOutput(alt, { code: "123" })).toEqual({ ok: true, value: { code: "123" } });
+  });
 });
 
 describe("取り出し器 rakuten-order-confirmation@1", () => {
@@ -151,7 +166,7 @@ describe("形の検査", () => {
   const samples = GENERATIONS.flatMap((n) =>
     [1, 2, 3].map((i) => mail({ text: variant(text(n), i) })),
   );
-  const baseline = buildBaseline(samples);
+  const baseline = buildBaseline(samples, KEY);
 
   test("世代ごとに別の形になる。行の中身は記録しない", () => {
     expect(baseline.forms.length).toBeGreaterThanOrEqual(4);
@@ -163,37 +178,46 @@ describe("形の検査", () => {
 
   test("承認した世代の新しいメール（値違い）は通る", () => {
     for (const n of GENERATIONS)
-      expect(checkShape(baseline, mail({ text: variant(text(n), 9) }))).toEqual([]);
+      expect(checkShape(baseline, KEY, mail({ text: variant(text(n), 9) }))).toEqual([]);
   });
 
   test("いつもの行が消えた・送信元が違う・MIME が違うメールは止める", () => {
     const changed = text("2026-11-coupon.txt")
       .replace(/今回のお買い物で[\d,]+ポイント獲得予定\n/, "")
       .replace("[ポイント利用] なし\n", "");
-    expect(checkShape(baseline, mail({ text: changed })).join()).toContain(
+    expect(checkShape(baseline, KEY, mail({ text: changed })).join()).toContain(
       "本文の骨格が承認時の形と合わない",
     );
     expect(
       checkShape(
         baseline,
+        KEY,
         mail({ text: text("2026-11-coupon.txt"), from: "phish <order@rakuten-co.example>" }),
       ).join(),
     ).toContain("承認時に無かった送信元");
     expect(
       checkShape(
         baseline,
+        KEY,
         mail({ text: text("2026-11-coupon.txt"), layout: "single-utf8" }),
       ).join(),
     ).toContain("MIME の構造");
+  });
+
+  test("鍵が違えば形は合わない。短すぎる鍵は使えない", () => {
+    const other = new Uint8Array(32).fill(8);
+    const reasons = checkShape(baseline, other, mail({ text: text("2026-11-coupon.txt") }));
+    expect(reasons.join()).toContain("本文の骨格が承認時の形と合わない");
+    expect(() => buildBaseline(samples, new Uint8Array(16))).toThrow("32 バイト以上");
   });
 });
 
 describe("pipeline", () => {
   const purpose = parsePurpose(EXAMPLE);
-  const baseline = buildBaseline(GENERATIONS.map((n) => mail({ text: text(n) })));
+  const baseline = buildBaseline(GENERATIONS.map((n) => mail({ text: text(n) })), KEY);
 
   test("当たって形も合えば、許可した項目だけ届ける", () => {
-    const v = evaluate(purpose, baseline, mail({ text: text("2026-11-coupon.txt") }));
+    const v = evaluate(purpose, baseline, KEY, mail({ text: text("2026-11-coupon.txt") }));
     expect(v.kind).toBe("deliver");
     if (v.kind !== "deliver") return;
     expect(Object.keys(v.data).toSorted()).toEqual([
@@ -211,12 +235,10 @@ describe("pipeline", () => {
   });
 
   test("件名・送信元が違えば関係なし（nomatch）", () => {
-    expect(
-      evaluate(purpose, baseline, mail({ text: "x", subject: "【楽天市場】発送のお知らせ" })).kind,
-    ).toBe("nomatch");
-    expect(evaluate(purpose, baseline, mail({ text: "x", from: "a@example.com" })).kind).toBe(
-      "nomatch",
-    );
+    const otherSubject = mail({ text: "x", subject: "【楽天市場】発送のお知らせ" });
+    expect(evaluate(purpose, baseline, KEY, otherSubject).kind).toBe("nomatch");
+    const otherFrom = mail({ text: "x", from: "a@example.com" });
+    expect(evaluate(purpose, baseline, KEY, otherFrom).kind).toBe("nomatch");
   });
 
   test("値の形が合わなければ届けない（例: 店名が長すぎる）", () => {
@@ -224,7 +246,7 @@ describe("pipeline", () => {
       "[ショップ名]   テスト24",
       `[ショップ名]   ${"テ".repeat(90)}`,
     );
-    const v = evaluate(purpose, baseline, mail({ text: longShop }));
+    const v = evaluate(purpose, baseline, KEY, mail({ text: longShop }));
     expect(v).toEqual({ kind: "quarantine", reasons: ["shopName: 80 文字を超える"] });
   });
 
@@ -232,7 +254,7 @@ describe("pipeline", () => {
     const p2 = parsePurpose(
       EXAMPLE.replace("rakuten-order-confirmation@1", "rakuten-order-confirmation@2"),
     );
-    const v = evaluate(p2, baseline, mail({ text: text("2026-11-coupon.txt") }));
+    const v = evaluate(p2, baseline, KEY, mail({ text: text("2026-11-coupon.txt") }));
     expect(v).toEqual({
       kind: "quarantine",
       reasons: ["取り出し器 rakuten-order-confirmation@2 が見つからない"],
@@ -241,7 +263,7 @@ describe("pipeline", () => {
 
   test("生メールのバイト列からも同じ結果", () => {
     expect(
-      evaluate(purpose, baseline, parseMail(rawMail({ text: text("2022-12.txt") }))).kind,
+      evaluate(purpose, baseline, KEY, parseMail(rawMail({ text: text("2022-12.txt") }))).kind,
     ).toBe("deliver");
   });
 });

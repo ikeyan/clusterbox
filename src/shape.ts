@@ -2,8 +2,9 @@
 //
 // 本文の骨格は、数字を # にした行のハッシュの集合で表す。行の中身そのものは記録しない
 // （宛先の住所など、毎回同じ個人情報の行も「いつも出る行」になりうるため）。
+// ハッシュは鍵付き（HMAC-SHA256）にする。鍵が無いと、名前のように推測しやすい行は総当たりで戻せる。
 
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import type { ParsedMail } from "./mime.ts";
 import { fromAddress } from "./mime.ts";
 
@@ -33,16 +34,23 @@ export const normalizeLine = (line: string): string =>
 
 export const subjectTemplate = (subject: string): string => normalizeLine(subject);
 
-const hashLine = (line: string): string =>
-  createHash("sha256").update(line).digest("hex").slice(0, 16);
+/** 行ハッシュの鍵（32 バイト以上）。記録（Baseline）とは別に、秘密として置く */
+export type ShapeKey = Uint8Array;
+
+const MIN_KEY_BYTES = 32;
+
+const hashLine = (key: ShapeKey, line: string): string =>
+  createHmac("sha256", key).update(line).digest("hex").slice(0, 16);
 
 /** text/plain（無ければ html のタグを除いたもの）の行ハッシュの集合 */
-export function lineHashes(mail: ParsedMail): Set<string> {
+export function lineHashes(mail: ParsedMail, key: ShapeKey): Set<string> {
+  if (key.length < MIN_KEY_BYTES)
+    throw new Error(`形の鍵は ${MIN_KEY_BYTES} バイト以上にしてください`);
   const body = mail.text ?? (mail.html ?? "").replace(/<[^>]*>/g, "\n");
   const out = new Set<string>();
   for (const raw of body.split(/\r?\n/)) {
     const l = normalizeLine(raw);
-    if (l !== "") out.add(hashLine(l));
+    if (l !== "") out.add(hashLine(key, l));
   }
   return out;
 }
@@ -62,13 +70,17 @@ export interface BuildOptions {
 }
 
 /** 承認するメール群から形を作る。書式の世代ごとに別の形になる */
-export function buildBaseline(mails: readonly ParsedMail[], opts: BuildOptions = {}): Baseline {
+export function buildBaseline(
+  mails: readonly ParsedMail[],
+  key: ShapeKey,
+  opts: BuildOptions = {},
+): Baseline {
   const joinThreshold = opts.joinThreshold ?? 0.5;
   const minShare = opts.minShare ?? 0.9;
   const clusters: { structure: string; members: Set<string>[]; union: Set<string> }[] = [];
   for (const m of mails) {
     const structure = m.structure.join(" | ");
-    const lines = lineHashes(m);
+    const lines = lineHashes(m, key);
     let best: (typeof clusters)[number] | undefined;
     let bestScore = 0;
     for (const c of clusters) {
@@ -100,7 +112,7 @@ export function buildBaseline(mails: readonly ParsedMail[], opts: BuildOptions =
 }
 
 /** 形が合わなければ理由を返す（空配列なら合っている） */
-export function checkShape(baseline: Baseline, mail: ParsedMail): string[] {
+export function checkShape(baseline: Baseline, key: ShapeKey, mail: ParsedMail): string[] {
   const reasons: string[] = [];
   const from = fromAddress(mail.from);
   if (!baseline.froms.includes(from)) reasons.push(`承認時に無かった送信元: ${from}`);
@@ -112,7 +124,7 @@ export function checkShape(baseline: Baseline, mail: ParsedMail): string[] {
     reasons.push(`承認時に無かった MIME の構造: ${structure}`);
     return reasons;
   }
-  const lines = lineHashes(mail);
+  const lines = lineHashes(mail, key);
   const missing = candidates.map((f) => f.lines.filter((x) => !lines.has(x)).length);
   const fewest = Math.min(...missing);
   if (fewest > 0)

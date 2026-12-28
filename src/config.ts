@@ -72,7 +72,10 @@ function parseField(v: unknown, where: string, problems: string[]): FieldSpec | 
       }
       if (pattern !== undefined) {
         if (typeof pattern !== "string") problems.push(`${where}.pattern: 文字列`);
-        else if (validRegex(pattern, `${where}.pattern`, problems) && !/^\^.*\$$/s.test(pattern)) {
+        else if (
+          validRegex(`^(?:${pattern})$`, `${where}.pattern`, problems) &&
+          !/^\^.*\$$/s.test(pattern)
+        ) {
           problems.push(`${where}.pattern: 全体一致にするため ^ で始め $ で終えてください`);
         }
       }
@@ -157,7 +160,7 @@ export function parsePurpose(yamlText: string): Purpose {
   const gmailQuery = doc["gmailQuery"];
   if (typeof gmailQuery !== "string" || gmailQuery.trim() === "")
     problems.push("gmailQuery: 空でない文字列");
-  else if (/\b(after|before|newer_than|older_than):/i.test(gmailQuery)) {
+  else if (/\b(after|before|older|newer|older_than|newer_than):/i.test(gmailQuery)) {
     problems.push(
       "gmailQuery: 期間の指定は clusterbox が付けるので書かないでください（since を使う）",
     );

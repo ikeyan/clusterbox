@@ -16,7 +16,8 @@ function checkValue(spec: FieldSpec, v: unknown, where: string, problems: string
       if (spec.maxLength !== undefined && [...v].length > spec.maxLength) {
         return void problems.push(`${where}: ${spec.maxLength} 文字を超える`);
       }
-      if (spec.pattern !== undefined && !new RegExp(spec.pattern, "u").test(v)) {
+      // ^a|b$ のような選択でも全体一致になるよう、外側を包んでから照らす
+      if (spec.pattern !== undefined && !new RegExp(`^(?:${spec.pattern})$`, "u").test(v)) {
         return void problems.push(`${where}: 形 ${spec.pattern} に合わない`);
       }
       return v;
