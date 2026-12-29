@@ -1,0 +1,26 @@
+# 楽天市場の注文確認メールから、ポイント検算に使う項目だけを取り出す用途の例。
+# 実際の設定（本物の公開鍵など）は非公開の設定リポジトリに置く。recipient はこの例のための架空の値。
+id: rakuten-order-confirmation
+gmailQuery: 'from:order@rakuten.co.jp subject:"注文内容ご確認"'
+match:
+  from: [order@rakuten.co.jp]
+  subject: "^【楽天市場】注文内容ご確認（自動配信メール）$"
+extractor: rakuten-order-confirmation@1
+output:
+  orderNumber: { type: string, required: true, pattern: '^\d{6}-\d{8}-\d{8,10}$' }
+  orderedAt: { type: datetime, required: true }
+  shopName: { type: string, maxLength: 80 }
+  expectedPoints: { type: integer, min: 0, max: 1000000 }
+  couponTotal: { type: integer, min: 0 }
+  pointsUsed: { type: integer, min: 0 }
+  shippingFee: { type: integer, min: 0 }
+  paymentAmount: { type: integer, min: 0 }
+  items:
+    type: array
+    maxItems: 50
+    of:
+      name: { type: string, maxLength: 200 }
+      price: { type: integer, min: 0 }
+      units: { type: integer, min: 0 }
+      lineTotal: { type: integer, min: 0 }
+recipient: age1gys8lu7cdxlpcmqu3wx5pppqcdmpwulwkwwajp6xtj84mvnjlez70e6thh

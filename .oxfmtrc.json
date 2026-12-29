@@ -1,0 +1,6 @@
+{
+  "$schema": "./node_modules/oxfmt/configuration_schema.json",
+  "printWidth": 100,
+  // メールを写したフィクスチャは整形しない
+  "ignorePatterns": ["test/fixtures/**"]
+}
